@@ -1,0 +1,589 @@
+name: Generate project + Build Debug APK
+
+on:
+  push:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Set up Gradle 8.13
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.13"
+
+      - name: Generate Android project (Smart Notes)
+        shell: bash
+        run: |
+          set -e
+
+          # Clean repo (keep .git)
+          find . -mindepth 1 -maxdepth 1 ! -name ".git" -exec rm -rf {} +
+
+          mkdir -p app/src/main/java/com/smartnotes/{data,ui,ui/theme}
+          mkdir -p app/src/main/res/{values,values-night}
+          mkdir -p .github/workflows
+          mkdir -p gradle/wrapper
+
+          cat > settings.gradle.kts <<'EOF'
+          pluginManagement {
+              repositories { google(); mavenCentral(); gradlePluginPortal() }
+          }
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories { google(); mavenCentral() }
+          }
+          rootProject.name = "SmartNotes"
+          include(":app")
+          EOF
+
+          cat > build.gradle.kts <<'EOF'
+          plugins {
+              id("com.android.application") version "8.13.2" apply false
+              id("org.jetbrains.kotlin.android") version "2.3.0" apply false
+              id("org.jetbrains.kotlin.plugin.compose") version "2.3.0" apply false
+              id("com.google.devtools.ksp") version "2.3.4" apply false
+          }
+          EOF
+
+          cat > gradle.properties <<'EOF'
+          org.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8
+          org.gradle.parallel=true
+          org.gradle.caching=true
+          android.useAndroidX=true
+          kotlin.code.style=official
+          EOF
+
+          cat > gradle/wrapper/gradle-wrapper.properties <<'EOF'
+          distributionBase=GRADLE_USER_HOME
+          distributionPath=wrapper/dists
+          distributionUrl=https://services.gradle.org/distributions/gradle-8.13-bin.zip
+          zipStoreBase=GRADLE_USER_HOME
+          zipStorePath=wrapper/dists
+          EOF
+
+          cat > app/build.gradle.kts <<'EOF'
+          plugins {
+              id("com.android.application")
+              id("org.jetbrains.kotlin.android")
+              id("org.jetbrains.kotlin.plugin.compose")
+              id("com.google.devtools.ksp")
+          }
+
+          android {
+              namespace = "com.smartnotes"
+              compileSdk = 36
+
+              defaultConfig {
+                  applicationId = "com.smartnotes"
+                  minSdk = 24
+                  targetSdk = 36
+                  versionCode = 1
+                  versionName = "1.0"
+                  testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+                  vectorDrawables { useSupportLibrary = true }
+              }
+
+              buildTypes {
+                  debug { }
+                  release {
+                      isMinifyEnabled = false
+                      proguardFiles(
+                          getDefaultProguardFile("proguard-android-optimize.txt"),
+                          "proguard-rules.pro"
+                      )
+                  }
+              }
+
+              compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
+              }
+              kotlinOptions { jvmTarget = "17" }
+
+              buildFeatures { compose = true }
+
+              packaging {
+                  resources { excludes += "/META-INF/{AL2.0,LGPL2.1}" }
+              }
+          }
+
+          dependencies {
+              implementation(platform("androidx.compose:compose-bom:2025.08.00"))
+              implementation("androidx.core:core-ktx:1.17.0")
+              implementation("androidx.activity:activity-compose:1.12.2")
+              implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.10.0")
+              implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.10.0")
+              implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.10.0")
+
+              implementation("androidx.compose.ui:ui")
+              implementation("androidx.compose.ui:ui-tooling-preview")
+              debugImplementation("androidx.compose.ui:ui-tooling")
+              implementation("androidx.compose.material3:material3")
+
+              implementation("androidx.navigation:navigation-compose:2.9.6")
+              implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
+
+              implementation("androidx.room:room-runtime:2.8.3")
+              implementation("androidx.room:room-ktx:2.8.3")
+              ksp("androidx.room:room-compiler:2.8.3")
+          }
+          EOF
+
+          cat > app/proguard-rules.pro <<'EOF'
+          # empty
+          EOF
+
+          cat > app/src/main/AndroidManifest.xml <<'EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <application
+                  android:name=".SmartNotesApp"
+                  android:allowBackup="true"
+                  android:label="@string/app_name"
+                  android:supportsRtl="true"
+                  android:theme="@style/Theme.SmartNotes">
+                  <activity
+                      android:name=".ui.MainActivity"
+                      android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          EOF
+
+          cat > app/src/main/res/values/strings.xml <<'EOF'
+          <resources>
+              <string name="app_name">Smart Notes</string>
+          </resources>
+          EOF
+
+          cat > app/src/main/res/values/themes.xml <<'EOF'
+          <resources xmlns:tools="http://schemas.android.com/tools">
+              <style name="Theme.SmartNotes" parent="android:Theme.Material.Light.NoActionBar" />
+          </resources>
+          EOF
+
+          cat > app/src/main/res/values-night/themes.xml <<'EOF'
+          <resources xmlns:tools="http://schemas.android.com/tools">
+              <style name="Theme.SmartNotes" parent="android:Theme.Material.NoActionBar" />
+          </resources>
+          EOF
+
+          cat > app/src/main/java/com/smartnotes/SmartNotesApp.kt <<'EOF'
+          package com.smartnotes
+
+          import android.app.Application
+          import com.smartnotes.data.AppDatabase
+          import com.smartnotes.data.NoteRepository
+
+          class SmartNotesApp : Application() {
+              lateinit var repository: NoteRepository
+                  private set
+
+              override fun onCreate() {
+                  super.onCreate()
+                  val db = AppDatabase.get(this)
+                  repository = NoteRepository(db.noteDao())
+              }
+          }
+          EOF
+
+          cat > app/src/main/java/com/smartnotes/data/NoteEntity.kt <<'EOF'
+          package com.smartnotes.data
+
+          import androidx.room.Entity
+          import androidx.room.PrimaryKey
+
+          @Entity(tableName = "notes")
+          data class NoteEntity(
+              @PrimaryKey(autoGenerate = true) val id: Long = 0,
+              val title: String,
+              val content: String,
+              val createdAt: Long = System.currentTimeMillis()
+          )
+          EOF
+
+          cat > app/src/main/java/com/smartnotes/data/NoteDao.kt <<'EOF'
+          package com.smartnotes.data
+
+          import androidx.room.Dao
+          import androidx.room.Delete
+          import androidx.room.Insert
+          import androidx.room.OnConflictStrategy
+          import androidx.room.Query
+          import kotlinx.coroutines.flow.Flow
+
+          @Dao
+          interface NoteDao {
+              @Query("SELECT * FROM notes ORDER BY createdAt DESC")
+              fun observeAll(): Flow<List<NoteEntity>>
+
+              @Insert(onConflict = OnConflictStrategy.REPLACE)
+              suspend fun insert(note: NoteEntity): Long
+
+              @Delete
+              suspend fun delete(note: NoteEntity)
+          }
+          EOF
+
+          cat > app/src/main/java/com/smartnotes/data/AppDatabase.kt <<'EOF'
+          package com.smartnotes.data
+
+          import android.content.Context
+          import androidx.room.Database
+          import androidx.room.Room
+          import androidx.room.RoomDatabase
+
+          @Database(
+              entities = [NoteEntity::class],
+              version = 1,
+              exportSchema = false
+          )
+          abstract class AppDatabase : RoomDatabase() {
+
+              abstract fun noteDao(): NoteDao
+
+              companion object {
+                  @Volatile private var INSTANCE: AppDatabase? = null
+
+                  fun get(context: Context): AppDatabase =
+                      INSTANCE ?: synchronized(this) {
+                          INSTANCE ?: Room.databaseBuilder(
+                              context.applicationContext,
+                              AppDatabase::class.java,
+                              "smart_notes.db"
+                          ).build().also { INSTANCE = it }
+                      }
+              }
+          }
+          EOF
+
+          cat > app/src/main/java/com/smartnotes/data/NoteRepository.kt <<'EOF'
+          package com.smartnotes.data
+
+          import kotlinx.coroutines.flow.Flow
+
+          class NoteRepository(
+              private val dao: NoteDao
+          ) {
+              fun observeNotes(): Flow<List<NoteEntity>> = dao.observeAll()
+
+              suspend fun addNote(title: String, content: String) {
+                  dao.insert(NoteEntity(title = title.trim(), content = content.trim()))
+              }
+
+              suspend fun delete(note: NoteEntity) {
+                  dao.delete(note)
+              }
+          }
+          EOF
+
+          cat > app/src/main/java/com/smartnotes/ui/MainActivity.kt <<'EOF'
+          package com.smartnotes.ui
+
+          import android.os.Bundle
+          import androidx.activity.ComponentActivity
+          import androidx.activity.compose.setContent
+          import androidx.compose.material3.Surface
+          import com.smartnotes.ui.theme.SmartNotesTheme
+
+          class MainActivity : ComponentActivity() {
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  super.onCreate(savedInstanceState)
+                  setContent {
+                      SmartNotesTheme {
+                          Surface { SmartNotesAppRoot() }
+                      }
+                  }
+              }
+          }
+          EOF
+
+          cat > app/src/main/java/com/smartnotes/ui/SmartNotesAppRoot.kt <<'EOF'
+          package com.smartnotes.ui
+
+          import androidx.compose.runtime.Composable
+          import androidx.compose.ui.platform.LocalContext
+          import androidx.lifecycle.viewmodel.compose.viewModel
+          import androidx.navigation.compose.NavHost
+          import androidx.navigation.compose.composable
+          import androidx.navigation.compose.rememberNavController
+          import com.smartnotes.SmartNotesApp
+
+          @Composable
+          fun SmartNotesAppRoot() {
+              val navController = rememberNavController()
+              val app = LocalContext.current.applicationContext as SmartNotesApp
+              val vm: NotesViewModel = viewModel(factory = NotesViewModel.factory(app.repository))
+
+              NavHost(navController = navController, startDestination = Routes.LIST) {
+                  composable(Routes.LIST) {
+                      NotesListScreen(vm = vm, onAddClick = { navController.navigate(Routes.ADD) })
+                  }
+                  composable(Routes.ADD) {
+                      AddNoteScreen(vm = vm, onBack = { navController.popBackStack() })
+                  }
+              }
+          }
+
+          object Routes {
+              const val LIST = "list"
+              const val ADD = "add"
+          }
+          EOF
+
+          cat > app/src/main/java/com/smartnotes/ui/NotesViewModel.kt <<'EOF'
+          package com.smartnotes.ui
+
+          import androidx.lifecycle.ViewModel
+          import androidx.lifecycle.ViewModelProvider
+          import androidx.lifecycle.viewModelScope
+          import com.smartnotes.data.NoteEntity
+          import com.smartnotes.data.NoteRepository
+          import kotlinx.coroutines.flow.SharingStarted
+          import kotlinx.coroutines.flow.StateFlow
+          import kotlinx.coroutines.flow.stateIn
+          import kotlinx.coroutines.launch
+
+          class NotesViewModel(
+              private val repo: NoteRepository
+          ) : ViewModel() {
+
+              val notes: StateFlow<List<NoteEntity>> =
+                  repo.observeNotes().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+              fun add(title: String, content: String, onDone: () -> Unit) {
+                  viewModelScope.launch {
+                      repo.addNote(title, content)
+                      onDone()
+                  }
+              }
+
+              fun delete(note: NoteEntity) {
+                  viewModelScope.launch { repo.delete(note) }
+              }
+
+              companion object {
+                  fun factory(repo: NoteRepository): ViewModelProvider.Factory =
+                      object : ViewModelProvider.Factory {
+                          @Suppress("UNCHECKED_CAST")
+                          override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                              return NotesViewModel(repo) as T
+                          }
+                      }
+              }
+          }
+          EOF
+
+          cat > app/src/main/java/com/smartnotes/ui/NotesListScreen.kt <<'EOF'
+          package com.smartnotes.ui
+
+          import androidx.compose.foundation.layout.Arrangement
+          import androidx.compose.foundation.layout.Column
+          import androidx.compose.foundation.layout.PaddingValues
+          import androidx.compose.foundation.layout.fillMaxSize
+          import androidx.compose.foundation.layout.padding
+          import androidx.compose.foundation.lazy.LazyColumn
+          import androidx.compose.foundation.lazy.items
+          import androidx.compose.material.icons.Icons
+          import androidx.compose.material.icons.filled.Add
+          import androidx.compose.material.icons.filled.Delete
+          import androidx.compose.material3.Card
+          import androidx.compose.material3.FloatingActionButton
+          import androidx.compose.material3.Icon
+          import androidx.compose.material3.IconButton
+          import androidx.compose.material3.MaterialTheme
+          import androidx.compose.material3.Scaffold
+          import androidx.compose.material3.Text
+          import androidx.compose.material3.TopAppBar
+          import androidx.compose.runtime.Composable
+          import androidx.compose.runtime.collectAsState
+          import androidx.compose.runtime.getValue
+          import androidx.compose.ui.Modifier
+          import androidx.compose.ui.unit.dp
+          import com.smartnotes.data.NoteEntity
+
+          @Composable
+          fun NotesListScreen(
+              vm: NotesViewModel,
+              onAddClick: () -> Unit
+          ) {
+              val notes by vm.notes.collectAsState()
+
+              Scaffold(
+                  topBar = { TopAppBar(title = { Text("Smart Notes") }) },
+                  floatingActionButton = {
+                      FloatingActionButton(onClick = onAddClick) {
+                          Icon(Icons.Default.Add, contentDescription = "Add")
+                      }
+                  }
+              ) { padding ->
+                  if (notes.isEmpty()) {
+                      Column(
+                          modifier = Modifier
+                              .fillMaxSize()
+                              .padding(padding)
+                              .padding(16.dp),
+                          verticalArrangement = Arrangement.Center
+                      ) {
+                          Text(
+                              text = "Заметок пока нет.\nНажмите + чтобы создать первую.",
+                              style = MaterialTheme.typography.bodyLarge
+                          )
+                      }
+                  } else {
+                      LazyColumn(
+                          modifier = Modifier
+                              .fillMaxSize()
+                              .padding(padding),
+                          contentPadding = PaddingValues(12.dp),
+                          verticalArrangement = Arrangement.spacedBy(10.dp)
+                      ) {
+                          items(notes, key = { it.id }) { note ->
+                              NoteCard(note = note, onDelete = { vm.delete(note) })
+                          }
+                      }
+                  }
+              }
+          }
+
+          @Composable
+          private fun NoteCard(note: NoteEntity, onDelete: () -> Unit) {
+              Card {
+                  Column(Modifier.padding(14.dp)) {
+                      Column(Modifier.padding(bottom = 8.dp)) {
+                          Text(
+                              text = note.title.ifBlank { "(без заголовка)" },
+                              style = MaterialTheme.typography.titleMedium
+                          )
+                          if (note.content.isNotBlank()) {
+                              Text(
+                                  text = note.content,
+                                  style = MaterialTheme.typography.bodyMedium,
+                                  modifier = Modifier.padding(top = 6.dp)
+                              )
+                          }
+                      }
+                      IconButton(onClick = onDelete) {
+                          Icon(Icons.Default.Delete, contentDescription = "Delete")
+                      }
+                  }
+              }
+          }
+          EOF
+
+          cat > app/src/main/java/com/smartnotes/ui/AddNoteScreen.kt <<'EOF'
+          package com.smartnotes.ui
+
+          import androidx.compose.foundation.layout.Column
+          import androidx.compose.foundation.layout.fillMaxWidth
+          import androidx.compose.foundation.layout.padding
+          import androidx.compose.material3.Button
+          import androidx.compose.material3.OutlinedTextField
+          import androidx.compose.material3.Scaffold
+          import androidx.compose.material3.Text
+          import androidx.compose.material3.TopAppBar
+          import androidx.compose.runtime.Composable
+          import androidx.compose.runtime.mutableStateOf
+          import androidx.compose.runtime.remember
+          import androidx.compose.ui.Modifier
+          import androidx.compose.ui.unit.dp
+
+          @Composable
+          fun AddNoteScreen(
+              vm: NotesViewModel,
+              onBack: () -> Unit
+          ) {
+              val (title, setTitle) = remember { mutableStateOf("") }
+              val (content, setContent) = remember { mutableStateOf("") }
+
+              Scaffold(
+                  topBar = { TopAppBar(title = { Text("Новая заметка") }) }
+              ) { padding ->
+                  Column(
+                      modifier = Modifier
+                          .padding(padding)
+                          .padding(16.dp)
+                  ) {
+                      OutlinedTextField(
+                          value = title,
+                          onValueChange = setTitle,
+                          label = { Text("Заголовок") },
+                          modifier = Modifier.fillMaxWidth()
+                      )
+                      OutlinedTextField(
+                          value = content,
+                          onValueChange = setContent,
+                          label = { Text("Текст") },
+                          modifier = Modifier
+                              .fillMaxWidth()
+                              .padding(top = 12.dp),
+                          minLines = 6
+                      )
+
+                      Button(
+                          onClick = { vm.add(title, content) { onBack() } },
+                          modifier = Modifier.padding(top = 16.dp)
+                      ) {
+                          Text("Сохранить")
+                      }
+                  }
+              }
+          }
+          EOF
+
+          cat > app/src/main/java/com/smartnotes/ui/theme/Theme.kt <<'EOF'
+          package com.smartnotes.ui.theme
+
+          import androidx.compose.material3.MaterialTheme
+          import androidx.compose.material3.darkColorScheme
+          import androidx.compose.material3.lightColorScheme
+          import androidx.compose.runtime.Composable
+
+          private val LightColors = lightColorScheme()
+          private val DarkColors = darkColorScheme()
+
+          @Composable
+          fun SmartNotesTheme(
+              darkTheme: Boolean = false,
+              content: @Composable () -> Unit
+          ) {
+              MaterialTheme(
+                  colorScheme = if (darkTheme) DarkColors else LightColors,
+                  typography = Typography,
+                  content = content
+              )
+          }
+          EOF
+
+          cat > app/src/main/java/com/smartnotes/ui/theme/Type.kt <<'EOF'
+          package com.smartnotes.ui.theme
+
+          import androidx.compose.material3.Typography
+
+          val Typography = Typography()
+          EOF
+
+      - name: Build debug APK
+        run: gradle :app:assembleDebug
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: smart-notes-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
